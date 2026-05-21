@@ -1,0 +1,16 @@
+<resources>
+    <string name="app_name">Schedule Sensei</string>
+    <string name="notification_listener_name">Schedule Sensei Notification Reader</string>
+    <string name="schedule_tab">Schedule</string>
+    <string name="pending_tab">Pending</string>
+    <string name="settings_tab">Settings</string>
+    <string name="confirm">Confirm</string>
+    <string name="dismiss">Dismiss</string>
+    <string name="edit">Edit</string>
+    <string name="delete">Delete</string>
+    <string name="save">Save</string>
+    <string name="cancel">Cancel</string>
+    <string name="privacy_badge">Everything stays on this phone</string>
+    <string name="no_pending_events">No pending events to review.</string>
+    <string name="no_upcoming_events">No upcoming events found.</string>
+</resources>

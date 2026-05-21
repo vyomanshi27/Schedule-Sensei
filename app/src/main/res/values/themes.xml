@@ -1,0 +1,7 @@
+<resources xmlns:tools="http://schemas.android.com/tools">
+    <style name="Base.Theme.ScheduleSensei" parent="Theme.Material3.DayNight.NoActionBar">
+        <!-- Material 3 specific customization -->
+    </style>
+
+    <style name="Theme.ScheduleSensei" parent="Base.Theme.ScheduleSensei" />
+</resources>
