@@ -2,9 +2,13 @@ package com.example.schedulesensei.util
 
 import android.content.Context
 import android.speech.tts.TextToSpeech
+import dagger.hilt.android.qualifiers.ApplicationContext
 import java.util.*
+import javax.inject.Inject
+import javax.inject.Singleton
 
-class TtsHelper(context: Context) {
+@Singleton
+class TtsHelper @Inject constructor(@ApplicationContext private val context: Context) {
     private var tts: TextToSpeech? = null
     private var isReady = false
     private val queue = mutableListOf<String>()
@@ -14,7 +18,6 @@ class TtsHelper(context: Context) {
             if (status == TextToSpeech.SUCCESS) {
                 tts?.language = Locale.getDefault()
                 isReady = true
-                // Speak any queued messages
                 queue.forEach { speak(it) }
                 queue.clear()
             }

@@ -1,138 +1,153 @@
 package com.example.schedulesensei.ui
 
-import android.Manifest
 import android.content.Intent
-import android.content.pm.PackageManager
-import android.net.Uri
-import android.os.Build
 import android.os.Bundle
-import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.DateRange
+import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.List
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
-import androidx.core.content.ContextCompat
-import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.navigation.NavDestination.Companion.hierarchy
 import androidx.navigation.NavGraph.Companion.findStartDestination
-import androidx.navigation.compose.NavHost
-import androidx.navigation.compose.composable
-import androidx.navigation.compose.currentBackStackEntryAsState
-import androidx.navigation.compose.rememberNavController
+import androidx.navigation.compose.*
 import com.example.schedulesensei.R
-import com.example.schedulesensei.service.SyncForegroundService
+import com.example.schedulesensei.data.model.EventStatus
+import com.example.schedulesensei.data.repository.SettingsRepository
+import com.example.schedulesensei.nlp.NlpExtractor
+import com.example.schedulesensei.data.repository.EventRepository
+import com.example.schedulesensei.ui.onboarding.OnboardingScreen
+import com.example.schedulesensei.ui.screens.HistoryScreen
 import com.example.schedulesensei.ui.screens.PendingScreen
 import com.example.schedulesensei.ui.screens.ScheduleScreen
 import com.example.schedulesensei.ui.screens.SettingsScreen
 import com.example.schedulesensei.ui.theme.ScheduleSenseiTheme
-import com.example.schedulesensei.ui.viewmodel.EventViewModel
+import com.example.schedulesensei.ui.viewmodel.MainViewModel
+import com.example.schedulesensei.ui.viewmodel.PendingEventsViewModel
+import dagger.hilt.android.AndroidEntryPoint
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import javax.inject.Inject
+import androidx.navigation.NavHostController
 
+@AndroidEntryPoint
 class MainActivity : ComponentActivity() {
+
+    @Inject lateinit var settingsRepository: SettingsRepository
+    @Inject lateinit var nlpExtractor: NlpExtractor
+    @Inject lateinit var eventRepository: EventRepository
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         
-        checkPermissions()
-        startSyncService()
+        if (intent?.action == Intent.ACTION_SEND && intent.type == "text/plain") {
+            handleSharedText(intent.getStringExtra(Intent.EXTRA_TEXT))
+        }
+
+        val onboardingDone = runBlocking { settingsRepository.onboardingCompleted.first() }
 
         setContent {
             ScheduleSenseiTheme {
-                MainScreen()
-            }
-        }
-    }
+                val navController = rememberNavController()
+                var showOnboarding by remember { mutableStateOf(!onboardingDone) }
 
-    private fun startSyncService() {
-        val intent = Intent(this, SyncForegroundService::class.java)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            startForegroundService(intent)
-        } else {
-            startService(intent)
-        }
-    }
-
-    private fun checkPermissions() {
-        val permissions = mutableListOf(
-            Manifest.permission.READ_SMS,
-            Manifest.permission.RECEIVE_SMS,
-            Manifest.permission.READ_CALENDAR,
-            Manifest.permission.WRITE_CALENDAR
-        )
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            permissions.add(Manifest.permission.POST_NOTIFICATIONS)
-        }
-
-        val missingPermissions = permissions.filter {
-            ContextCompat.checkSelfPermission(this, it) != PackageManager.PERMISSION_GRANTED
-        }
-
-        if (missingPermissions.isNotEmpty()) {
-            requestPermissionLauncher.launch(missingPermissions.toTypedArray())
-        }
-    }
-
-    private val requestPermissionLauncher = registerForActivityResult(
-        ActivityResultContracts.RequestMultiplePermissions()
-    ) { }
-
-    @Composable
-    fun MainScreen() {
-        val navController = rememberNavController()
-        val viewModel: EventViewModel = viewModel()
-        
-        val items = listOf(
-            Screen.Schedule,
-            Screen.Pending,
-            Screen.Settings
-        )
-
-        Scaffold(
-            bottomBar = {
-                NavigationBar {
-                    val navBackStackEntry by navController.currentBackStackEntryAsState()
-                    val currentDestination = navBackStackEntry?.destination
-                    items.forEach { screen ->
-                        NavigationBarItem(
-                            icon = { Icon(screen.icon, contentDescription = null) },
-                            label = { Text(stringResource(screen.resourceId)) },
-                            selected = currentDestination?.hierarchy?.any { it.route == screen.route } == true,
-                            onClick = {
-                                navController.navigate(screen.route) {
-                                    popUpTo(navController.graph.findStartDestination().id) {
-                                        saveState = true
-                                    }
-                                    launchSingleTop = true
-                                    restoreState = true
-                                }
-                            }
-                        )
-                    }
+                if (showOnboarding) {
+                    OnboardingScreen(onFinished = { showOnboarding = false })
+                } else {
+                    MainApp(navController)
                 }
             }
-        ) { innerPadding ->
-            NavHost(
-                navController, 
-                startDestination = Screen.Schedule.route, 
-                Modifier.padding(innerPadding)
-            ) {
-                composable(Screen.Schedule.route) { ScheduleScreen(viewModel) }
-                composable(Screen.Pending.route) { PendingScreen(viewModel) }
-                composable(Screen.Settings.route) { SettingsScreen() }
+        }
+    }
+
+    private fun handleSharedText(text: String?) {
+        text?.let {
+            CoroutineScope(Dispatchers.IO).launch {
+                val events = nlpExtractor.extractEvents(it, "Manual Share")
+                events.forEach { event ->
+                    eventRepository.insertEvent(event.copy(status = EventStatus.PENDING))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun MainApp(navController: NavHostController) {
+    val snackbarHostState = remember { SnackbarHostState() }
+    val mainViewModel: MainViewModel = hiltViewModel()
+    val pendingViewModel: PendingEventsViewModel = hiltViewModel()
+    
+    // Improvement 7: Listen for background auto-adds and show Undo Snackbar
+    LaunchedEffect(Unit) {
+        mainViewModel.autoAddEvents.collectLatest { event ->
+            val result = snackbarHostState.showSnackbar(
+                message = "Auto-added: ${event.title}",
+                actionLabel = "Undo",
+                duration = SnackbarDuration.Long // Long is ~10s in M3
+            )
+            if (result == SnackbarResult.ActionPerformed) {
+                mainViewModel.undoAutoAdd(event)
             }
         }
     }
 
-    sealed class Screen(val route: String, val resourceId: Int, val icon: androidx.compose.ui.graphics.vector.ImageVector) {
-        object Schedule : Screen("schedule", R.string.schedule_tab, Icons.Filled.DateRange)
-        object Pending : Screen("pending", R.string.pending_tab, Icons.Filled.List)
-        object Settings : Screen("settings", R.string.settings_tab, Icons.Filled.Settings)
+    val items = listOf(
+        Screen.Schedule,
+        Screen.Pending,
+        Screen.History,
+        Screen.Settings
+    )
+
+    Scaffold(
+        snackbarHost = { SnackbarHost(snackbarHostState) },
+        bottomBar = {
+            NavigationBar {
+                val navBackStackEntry by navController.currentBackStackEntryAsState()
+                val currentDestination = navBackStackEntry?.destination
+                items.forEach { screen ->
+                    NavigationBarItem(
+                        icon = { Icon(screen.icon, contentDescription = null) },
+                        label = { Text(stringResource(screen.resourceId)) },
+                        selected = currentDestination?.hierarchy?.any { it.route == screen.route } == true,
+                        onClick = {
+                            navController.navigate(screen.route) {
+                                popUpTo(navController.graph.findStartDestination().id) { saveState = true }
+                                launchSingleTop = true
+                                restoreState = true
+                            }
+                        }
+                    )
+                }
+            }
+        }
+    ) { innerPadding ->
+        NavHost(navController, startDestination = Screen.Schedule.route, Modifier.padding(innerPadding)) {
+            composable(Screen.Schedule.route) { ScheduleScreen(hiltViewModel()) }
+            composable(Screen.Pending.route) { 
+                PendingScreen(viewModel = pendingViewModel, snackbarHostState = snackbarHostState) 
+            }
+            composable(Screen.History.route) { HistoryScreen(hiltViewModel()) }
+            composable(Screen.Settings.route) { SettingsScreen(hiltViewModel()) }
+        }
     }
+}
+
+sealed class Screen(val route: String, val resourceId: Int, val icon: ImageVector) {
+    object Schedule : Screen("schedule", R.string.schedule_tab, Icons.Default.DateRange)
+    object Pending : Screen("pending", R.string.pending_tab, Icons.Default.List)
+    object History : Screen("history", R.string.history_tab, Icons.Default.History)
+    object Settings : Screen("settings", R.string.settings_tab, Icons.Default.Settings)
 }

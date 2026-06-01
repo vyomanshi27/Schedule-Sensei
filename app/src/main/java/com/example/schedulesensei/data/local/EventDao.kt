@@ -3,10 +3,12 @@ package com.example.schedulesensei.data.local
 import androidx.room.*
 import com.example.schedulesensei.data.model.EventStatus
 import com.example.schedulesensei.data.model.ScheduleEvent
+import com.example.schedulesensei.data.model.ParsedEventLog
 import kotlinx.coroutines.flow.Flow
 
 @Dao
 interface EventDao {
+    // Existing queries for ScheduleEvent
     @Query("SELECT * FROM events ORDER BY startTime ASC")
     fun getAllEvents(): Flow<List<ScheduleEvent>>
 
@@ -27,4 +29,17 @@ interface EventDao {
 
     @Query("DELETE FROM events WHERE status = 'CONFIRMED' AND startTime < :threshold")
     suspend fun deleteOldConfirmedEvents(threshold: Long)
+
+    // Queries for ParsedEventLog
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertEventLog(log: ParsedEventLog): Long
+
+    @Query("SELECT * FROM event_logs ORDER BY timestamp DESC")
+    fun getAllEventLogs(): Flow<List<ParsedEventLog>>
+
+    @Query("DELETE FROM event_logs WHERE id = :id")
+    suspend fun deleteEventLogById(id: Long)
+
+    @Query("DELETE FROM event_logs")
+    suspend fun deleteAllEventLogs()
 }

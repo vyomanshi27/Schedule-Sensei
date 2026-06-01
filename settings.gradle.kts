@@ -1,5 +1,6 @@
 pluginManagement {
     repositories {
+        gradlePluginPortal() // This is where KSP lives
         google {
             content {
                 includeGroupByRegex("com\\.android.*")
@@ -8,7 +9,7 @@ pluginManagement {
             }
         }
         mavenCentral()
-        gradlePluginPortal()
+
     }
 }
 dependencyResolutionManagement {

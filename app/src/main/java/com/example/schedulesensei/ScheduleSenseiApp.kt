@@ -6,13 +6,20 @@ import android.app.NotificationManager
 import android.media.AudioAttributes
 import android.media.RingtoneManager
 import android.os.Build
+import androidx.hilt.work.HiltWorkerFactory
 import androidx.work.Configuration
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import com.example.schedulesensei.worker.CleanupWorker
+import dagger.hilt.android.HiltAndroidApp
 import java.util.concurrent.TimeUnit
+import javax.inject.Inject
 
+@HiltAndroidApp
 class ScheduleSenseiApp : Application(), Configuration.Provider {
+
+    @Inject
+    lateinit var workerFactory: HiltWorkerFactory
 
     override fun onCreate() {
         super.onCreate()
@@ -24,7 +31,6 @@ class ScheduleSenseiApp : Application(), Configuration.Provider {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val manager = getSystemService(NotificationManager::class.java)
 
-            // High priority channel for reminders (will ring)
             val reminderChannel = NotificationChannel(
                 CHANNEL_REMINDERS,
                 "Schedule Reminders",
@@ -33,7 +39,6 @@ class ScheduleSenseiApp : Application(), Configuration.Provider {
                 description = "Used for schedule detection alerts"
                 enableLights(true)
                 enableVibration(true)
-                // Set default ringing sound
                 setSound(
                     RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION),
                     AudioAttributes.Builder()
@@ -55,9 +60,9 @@ class ScheduleSenseiApp : Application(), Configuration.Provider {
                 NotificationManager.IMPORTANCE_LOW
             )
 
-            manager.createNotificationChannel(reminderChannel)
-            manager.createNotificationChannel(autoAddChannel)
-            manager.createNotificationChannel(serviceChannel)
+            manager?.createNotificationChannel(reminderChannel)
+            manager?.createNotificationChannel(autoAddChannel)
+            manager?.createNotificationChannel(serviceChannel)
         }
     }
 
@@ -67,7 +72,10 @@ class ScheduleSenseiApp : Application(), Configuration.Provider {
     }
 
     override val workManagerConfiguration: Configuration
-        get() = Configuration.Builder().setMinimumLoggingLevel(android.util.Log.INFO).build()
+        get() = Configuration.Builder()
+            .setWorkerFactory(workerFactory)
+            .setMinimumLoggingLevel(android.util.Log.INFO)
+            .build()
 
     companion object {
         const val CHANNEL_SERVICE = "service_channel"

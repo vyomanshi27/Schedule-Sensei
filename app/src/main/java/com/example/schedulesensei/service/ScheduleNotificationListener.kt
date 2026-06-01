@@ -3,99 +3,101 @@ package com.example.schedulesensei.service
 import android.app.Notification
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
-import com.example.schedulesensei.data.local.AppDatabase
 import com.example.schedulesensei.data.model.EventStatus
+import com.example.schedulesensei.data.model.ParsedEventLog
 import com.example.schedulesensei.data.model.ScheduleEvent
 import com.example.schedulesensei.data.repository.EventRepository
+import com.example.schedulesensei.data.repository.SettingsRepository
 import com.example.schedulesensei.nlp.NlpExtractor
-import com.example.schedulesensei.util.AlarmHelper
-import com.example.schedulesensei.util.CalendarHelper
 import com.example.schedulesensei.util.NotificationHelper
-import com.example.schedulesensei.util.TtsHelper
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.launch
-import java.text.SimpleDateFormat
-import java.util.*
+import dagger.hilt.android.AndroidEntryPoint
+import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.first
+import javax.inject.Inject
 
+@AndroidEntryPoint
 class ScheduleNotificationListener : NotificationListenerService() {
 
-    private val serviceJob = SupervisorJob()
-    private val serviceScope = CoroutineScope(Dispatchers.IO + serviceJob)
+    private val serviceScope = CoroutineScope(Dispatchers.IO + SupervisorJob())
     
-    private lateinit var repository: EventRepository
-    private lateinit var nlpExtractor: NlpExtractor
-    private lateinit var calendarHelper: CalendarHelper
-    private lateinit var alarmHelper: AlarmHelper
-    private lateinit var ttsHelper: TtsHelper
-
-    override fun onCreate() {
-        super.onCreate()
-        val database = AppDatabase.getDatabase(this)
-        repository = EventRepository(database.eventDao())
-        nlpExtractor = NlpExtractor(this)
-        calendarHelper = CalendarHelper(this)
-        alarmHelper = AlarmHelper(this)
-        ttsHelper = TtsHelper(this)
-    }
+    @Inject lateinit var repository: EventRepository
+    @Inject lateinit var nlpExtractor: NlpExtractor
+    @Inject lateinit var settings: SettingsRepository
 
     override fun onNotificationPosted(sbn: StatusBarNotification) {
         val packageName = sbn.packageName
-        if (packageName != "com.whatsapp" && packageName != "com.google.android.gm" && packageName != "com.google.android.apps.messaging") {
-            return
-        }
+        if (packageName !in listOf("com.whatsapp", "com.google.android.gm", "com.google.android.apps.messaging")) return
 
         val extras = sbn.notification.extras
         val title = extras.getString(Notification.EXTRA_TITLE) ?: ""
         val text = extras.getCharSequence(Notification.EXTRA_TEXT)?.toString() ?: ""
-        val bigText = extras.getCharSequence(Notification.EXTRA_BIG_TEXT)?.toString() ?: ""
-        
-        val fullContent = "$title $text $bigText"
-        processText(fullContent, packageName)
-    }
+        val content = "$title $text"
 
-    private fun processText(text: String, sourcePkg: String) {
         serviceScope.launch {
-            val extracted = nlpExtractor.extractEventInfo(text) ?: return@launch
+            val threshold = settings.confidenceThreshold.first()
+            val extractedEvents = nlpExtractor.extractEvents(content, getSourceName(packageName))
             
-            val event = ScheduleEvent(
-                title = extracted.title,
-                startTime = extracted.startTime,
-                endTime = extracted.endTime,
-                location = extracted.location,
-                originalText = text,
-                source = when(sourcePkg) {
-                    "com.whatsapp" -> "WhatsApp"
-                    "com.google.android.gm" -> "Gmail"
-                    else -> "Messaging"
-                },
-                confidence = extracted.confidence,
-                status = if (extracted.confidence >= 0.7f) EventStatus.CONFIRMED else EventStatus.PENDING
-            )
+            extractedEvents.forEach { event ->
+                // Improvement 6: Conflict Detection
+                val conflictTitle = repository.checkCalendarConflict(
+                    event.startTime, 
+                    event.endTime ?: (event.startTime + 3600000)
+                )
+                
+                val finalEvent = if (conflictTitle != null) {
+                    // Downgrade to pending if conflict found
+                    event.copy(
+                        status = EventStatus.PENDING,
+                        timezoneWarning = "⚠️ Conflict with existing event: $conflictTitle"
+                    )
+                } else if (event.confidence >= threshold) {
+                    event.copy(status = EventStatus.CONFIRMED)
+                } else {
+                    event.copy(status = EventStatus.PENDING)
+                }
 
-            val id = repository.insert(event)
-            val savedEvent = event.copy(id = id)
-            
-            // 1. Immediate Voice Discovery notification
-            ttsHelper.speak("Schedule detected: ${savedEvent.title} at 9 PM")
+                val id = repository.insertEvent(finalEvent)
+                val savedEvent = finalEvent.copy(id = id)
 
-            // 2. Schedule the actual Alarm for 9:00 PM (Ringing + Voice)
-            alarmHelper.scheduleVoiceAlarm(savedEvent)
-
-            if (savedEvent.status == EventStatus.CONFIRMED) {
-                val calId = calendarHelper.addEventToCalendar(savedEvent)
-                repository.update(savedEvent.copy(calendarEventId = calId))
-                NotificationHelper.showAutoAddedNotification(this@ScheduleNotificationListener, savedEvent)
-            } else {
-                NotificationHelper.showPendingReviewNotification(this@ScheduleNotificationListener, savedEvent)
+                if (savedEvent.status == EventStatus.CONFIRMED) {
+                    val calId = repository.addEventToCalendar(savedEvent)
+                    val fullySavedEvent = savedEvent.copy(calendarEventId = calId)
+                    repository.updateEvent(fullySavedEvent)
+                    repository.insertLog(createLog(fullySavedEvent, auto = true))
+                    
+                    // Improvement 7: Trigger Undo Snackbar in UI
+                    repository.notifyAutoAdd(fullySavedEvent)
+                    
+                    NotificationHelper.showAutoAddedNotification(this@ScheduleNotificationListener, fullySavedEvent)
+                } else {
+                    repository.insertLog(createLog(savedEvent, auto = false))
+                    NotificationHelper.showPendingReviewNotification(this@ScheduleNotificationListener, savedEvent)
+                }
             }
         }
     }
 
+    private fun getSourceName(pkg: String) = when(pkg) {
+        "com.whatsapp" -> "WhatsApp"
+        "com.google.android.gm" -> "Gmail"
+        else -> "SMS"
+    }
+
+    private fun createLog(event: ScheduleEvent, auto: Boolean) = ParsedEventLog(
+        originalMessage = event.originalText,
+        source = event.source,
+        parsedTitle = event.title,
+        parsedDate = "", 
+        parsedTime = "", 
+        parsedLocation = event.location,
+        confidenceScore = event.confidence,
+        wasAutoAdded = auto,
+        wasUserAdded = !auto && event.status == EventStatus.CONFIRMED,
+        wasDismissed = event.status == EventStatus.DISMISSED
+    )
+
     override fun onDestroy() {
         super.onDestroy()
-        serviceJob.cancel()
-        ttsHelper.shutdown()
+        serviceScope.cancel()
     }
 }

@@ -17,7 +17,7 @@ object NotificationHelper {
         val intent = Intent(context, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK
         }
-        val pendingIntent = PendingIntent.getActivity(context, 0, intent, PendingIntent.FLAG_IMMUTABLE)
+        val pendingIntent = PendingIntent.getActivity(context, event.id.toInt(), intent, PendingIntent.FLAG_IMMUTABLE)
 
         val timeStr = SimpleDateFormat("MMM dd, HH:mm", Locale.getDefault()).format(Date(event.startTime))
         
@@ -39,7 +39,7 @@ object NotificationHelper {
             putExtra("SCREEN", "PENDING")
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK
         }
-        val pendingIntent = PendingIntent.getActivity(context, 1, intent, PendingIntent.FLAG_IMMUTABLE)
+        val pendingIntent = PendingIntent.getActivity(context, event.id.toInt() + 1000, intent, PendingIntent.FLAG_IMMUTABLE)
 
         val notification = NotificationCompat.Builder(context, ScheduleSenseiApp.CHANNEL_REMINDERS)
             .setSmallIcon(android.R.drawable.ic_dialog_info)
@@ -59,7 +59,7 @@ object NotificationHelper {
         val intent = Intent(context, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK
         }
-        val pendingIntent = PendingIntent.getActivity(context, 2, intent, PendingIntent.FLAG_IMMUTABLE)
+        val pendingIntent = PendingIntent.getActivity(context, 9999, intent, PendingIntent.FLAG_IMMUTABLE)
 
         val notification = NotificationCompat.Builder(context, ScheduleSenseiApp.CHANNEL_REMINDERS)
             .setSmallIcon(android.R.drawable.ic_lock_idle_alarm)

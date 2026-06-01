@@ -7,11 +7,16 @@ import android.content.Intent
 import android.os.Build
 import com.example.schedulesensei.data.model.ScheduleEvent
 import com.example.schedulesensei.receiver.AlarmReceiver
+import dagger.hilt.android.qualifiers.ApplicationContext
 import java.text.SimpleDateFormat
 import java.util.*
+import javax.inject.Inject
+import javax.inject.Singleton
 
-class AlarmHelper(private val context: Context) {
-
+@Singleton
+class AlarmHelper @Inject constructor(
+    @ApplicationContext private val context: Context
+) {
     fun scheduleVoiceAlarm(event: ScheduleEvent) {
         val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
         
@@ -28,19 +33,10 @@ class AlarmHelper(private val context: Context) {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
-        // Schedule the alarm at the event start time
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-            alarmManager.setExactAndAllowWhileIdle(
-                AlarmManager.RTC_WAKEUP,
-                event.startTime,
-                pendingIntent
-            )
+            alarmManager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, event.startTime, pendingIntent)
         } else {
-            alarmManager.setExact(
-                AlarmManager.RTC_WAKEUP,
-                event.startTime,
-                pendingIntent
-            )
+            alarmManager.setExact(AlarmManager.RTC_WAKEUP, event.startTime, pendingIntent)
         }
     }
 }
